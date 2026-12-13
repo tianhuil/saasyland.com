@@ -1,7 +1,6 @@
 import type { Request } from "@playwright/test"
 import * as zod from "zod"
 
-import { SETTINGS_TAB } from "../../src/data/auth"
 import { LOCAL_SERVER_ORIGIN } from "../../src/data/local-server"
 import { ROLE_CODES } from "../../src/integrations/better-auth/auth.roles"
 import { ERROR_CODES } from "../../src/modules/_core/constants/errors"
@@ -12,7 +11,7 @@ import { expectVerificationEmail } from "../fixtures/emails"
 import { turnOnTestTwoFactor } from "../fixtures/two-factor"
 import { AuthPage } from "../pages"
 import { APP_NAVIGATION_WAIT_UNTIL, RENDERED_LOCATION_KEY, recordRenderedLocations } from "../pages/base-page"
-import authSecurityMessages from "../../messages/en-US/auth.security.json" with { type: "json" }
+import twoFactorSetupMessages from "../../messages/en-US/pages.auth.two-factor-setup.json" with { type: "json" }
 import navigationAuthMessages from "../../messages/en-US/navigation.auth.json" with { type: "json" }
 import navigationCoursesMessages from "../../messages/en-US/navigation.courses.json" with { type: "json" }
 import navigationNewsletterMessages from "../../messages/en-US/navigation.newsletter.json" with { type: "json" }
@@ -71,9 +70,11 @@ test("an editor turns on two-factor authentication before the console opens, wor
   await editorAuth.waitForAppReady()
   await editor.goto((await expectVerificationEmail(request, email)).toString(), { waitUntil: APP_NAVIGATION_WAIT_UNTIL })
   await editor.goto(ROUTES.ADMIN.COURSES.INDEX, { waitUntil: APP_NAVIGATION_WAIT_UNTIL })
-  await expect(editor).toHaveURL(`${ROUTES.APP.SETTINGS.INDEX}?tab=${SETTINGS_TAB.SECURITY}`)
+  await expect(editor).toHaveURL(
+    (url) => url.pathname === ROUTES.AUTH.TWO_FACTOR_SETUP && url.searchParams.get("redirect") === ROUTES.ADMIN.COURSES.INDEX,
+  )
   await editorAuth.waitForAppReady()
-  await expect(editor.getByRole("alert")).toHaveText(authSecurityMessages.twoFactor.staffRequired)
+  await expect(editor.getByRole("heading", { level: 1, name: twoFactorSetupMessages.title })).toBeVisible()
   await turnOnTestTwoFactor(request, email)
   await editor.goto(ROUTES.ADMIN.INDEX, { waitUntil: APP_NAVIGATION_WAIT_UNTIL })
   await editorAuth.waitForAppReady()

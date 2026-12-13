@@ -3,6 +3,7 @@ import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from "
 import authErrors from "../../messages/en-US/auth.errors.json" with { type: "json" }
 import authSecurityMessages from "../../messages/en-US/auth.security.json" with { type: "json" }
 import settingsMessages from "../../messages/en-US/pages.admin.settings.json" with { type: "json" }
+import twoFactorSetupMessages from "../../messages/en-US/pages.auth.two-factor-setup.json" with { type: "json" }
 import { HTTP_STATUS } from "../../src/modules/_core/constants/api"
 import { BUSINESS_LOGO_PATH_PREFIX, BUSINESS_LOGO_STORED_TYPES } from "../../src/modules/business-profile/business-profile.logo"
 import { ROUTES } from "../../src/routes"
@@ -35,7 +36,7 @@ const LOGO_SOURCE = new RegExp(`^${BUSINESS_LOGO_PATH_PREFIX}/[\\da-f-]{36}\\.(?
 
 const ADMIN_HOME = /\/admin\/?$/u
 
-const TWO_FACTOR_SETUP = /\/app\/settings\?tab=security$/u
+const TWO_FACTOR_SETUP = /\/auth\/two-factor-setup(?:\?.*)?$/u
 
 interface Browsers {
   readonly baseURL: string | undefined
@@ -156,7 +157,7 @@ test.describe("admin security settings", () => {
     await expect(page).toHaveURL(ADMIN_HOME)
   })
 
-  test("a new admin is sent from the console to turn on two-factor authentication, turns it on with a code and opens the console, and is sent back after turning it off", async ({
+  test("a new admin is sent from the console to the two-factor step, turns it on with a code, lands on the page they opened without a reload, and is sent back after turning it off", async ({
     authPage,
     baseURL,
     browser,
@@ -165,30 +166,33 @@ test.describe("admin security settings", () => {
   }) => {
     const email = await signInAsNewAdmin({ authPage, baseURL, browser, page, request })
     await authPage.waitForAppReady()
-    const twoFactor = card(page, "Two-factor authentication")
-    await expect(twoFactor.getByRole("alert")).toHaveText(authSecurityMessages.twoFactor.staffRequired)
-    await expect(twoFactor.getByText("Off", { exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 1, name: twoFactorSetupMessages.title })).toBeVisible()
+    const { needs } = twoFactorSetupMessages
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveText([needs.app, needs.password, needs.codes])
     await page.goto(ROUTES.ADMIN.USERS.ALL, { waitUntil: APP_NAVIGATION_WAIT_UNTIL })
-    await expect(page).toHaveURL(TWO_FACTOR_SETUP)
+    await expect(page).toHaveURL((url) => url.pathname === ROUTES.AUTH.TWO_FACTOR_SETUP && url.searchParams.get("redirect") === ROUTES.ADMIN.USERS.ALL)
     await authPage.waitForAppReady()
-    await authPage.waitForHydration(page.getByRole("tabpanel"))
-    await twoFactor.getByRole("button", { name: "Turn on" }).click()
+    await authPage.waitForHydration(page.getByRole("main"))
+    await page.getByRole("button", { name: twoFactorSetupMessages.start }).click()
 
     const dialog = page.getByRole("dialog", { name: "Turn on two-factor authentication" })
     await dialog.getByLabel("Current password").fill(TEST_PASSWORD)
     await dialog.getByRole("button", { name: "Continue" }).click()
     await expect(dialog.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible()
-    const setupKey = (await dialog.locator("code").innerText()).trim()
+    await expect(dialog.getByRole("textbox", { name: /code/iu })).toBeFocused()
+    const setupKey = (await dialog.locator("code").innerText()).replaceAll(/\s/gu, "")
     await fillCode(page, totpCode(setupKey))
     await dialog.getByRole("button", { name: "Verify and turn on" }).click()
 
     const codesDialog = page.getByRole("dialog", { name: "Save your backup codes" })
     await expect(codesDialog.getByRole("listitem")).toHaveCount(BACKUP_CODE_COUNT)
+    await page.evaluate(() => {
+      document.documentElement.dataset["e2eKept"] = "true"
+    })
     await codesDialog.getByRole("button", { name: "I've saved them" }).click()
-    await expect(twoFactor.getByText("On", { exact: true })).toBeVisible()
-    await expect(twoFactor.getByRole("alert")).toHaveCount(0)
-    await page.goto(ROUTES.ADMIN.INDEX, { waitUntil: APP_NAVIGATION_WAIT_UNTIL })
-    await expect(page).toHaveURL(ADMIN_HOME)
+    await expect(page).toHaveURL(ROUTES.ADMIN.USERS.ALL)
+    await expect(page.getByText(authSecurityMessages.twoFactor.consoleOpen)).toBeVisible()
+    await expect(page.locator("html")).toHaveAttribute("data-e2e-kept", "true")
 
     const withCode = await openDevice({ baseURL, browser }, email)
     await expect(withCode.page).toHaveURL(/\/auth\/two-factor/u)
