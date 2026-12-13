@@ -1,4 +1,4 @@
-import type { APIRequestContext, APIResponse } from "@playwright/test"
+import type { APIRequestContext, APIResponse, Page } from "@playwright/test"
 import type { models } from "@polar-sh/sdk/2026-10"
 import * as zod from "zod"
 
@@ -7,6 +7,8 @@ import { licensePolarProduct } from "../../src/modules/license/__test__/fixtures
 import { LICENSE_CHECKOUT_FIELD, LICENSE_WEBHOOK_EVENTS, type LicenseTier } from "../../src/modules/license/license.constants"
 import { polarCustomer, polarOrder, signedPolarWebhook } from "../../src/platform/testing/lib/polar"
 import { ROUTES } from "../../src/routes"
+import licenseMessages from "../../messages/en-US/pages.license.json" with { type: "json" }
+import { BasePage } from "../pages/base-page"
 import { TEST_POLAR, TEST_PRODUCT_IDS } from "../data/polar-settings"
 import { expect } from "./test"
 
@@ -184,4 +186,10 @@ export const payCheckout = async (request: APIRequestContext, checkout: string) 
   await post(request, grantCreated)
 
   return { key, orderId }
+}
+
+export const showLicenseKey = async (page: Page): Promise<void> => {
+  const reveal = page.getByRole("button", { exact: true, name: licenseMessages.reveal })
+  await new BasePage(page).waitForHydration(reveal)
+  await reveal.click()
 }
